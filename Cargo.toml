@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/common", "crates/engines/transform-engine", "simulators/sensor-simulator"]
+
+# One place for dependency versions; crates opt in with `dep.workspace = true`.
+[workspace.dependencies]
+anyhow = "1.0.105"
+bytes = "1.12.2"
+crc32fast = "1.5.6"
+ctrlc = { version = "3.5.4", features = ["termination"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+# Shared lint rules; crates opt in with `[lints] workspace = true`.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
