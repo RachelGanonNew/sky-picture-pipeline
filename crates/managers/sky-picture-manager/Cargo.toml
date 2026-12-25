@@ -1,0 +1,16 @@
+[package]
+name = "sky-picture-manager"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow.workspace = true
+messaging-accessor.workspace = true
+sky-picture-accessor.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+utilities = { workspace = true, features = ["async"] }
+
+[lints]
+workspace = true

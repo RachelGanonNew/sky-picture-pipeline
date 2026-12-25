@@ -7,6 +7,7 @@ members = [
     "crates/common",
     "crates/engines/transform-engine",
     "crates/managers/resource-exchange-manager",
+    "crates/managers/sky-picture-manager",
     "crates/utilities",
     "simulators/sensor-simulator",
 ]
@@ -25,6 +26,7 @@ messaging-accessor = { path = "crates/accessors/messaging-accessor" }
 redis = { version = "1.8.5", features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sky-picture-accessor = { path = "crates/accessors/sky-picture-accessor" }
 thiserror = "2.0.24"
 transform-engine = { path = "crates/engines/transform-engine" }
 transport-accessor = { path = "crates/accessors/transport-accessor" }
