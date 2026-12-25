@@ -5,6 +5,7 @@ members = [
     "crates/accessors/transport-accessor",
     "crates/common",
     "crates/engines/transform-engine",
+    "crates/managers/resource-exchange-manager",
     "crates/utilities",
     "simulators/sensor-simulator",
 ]
@@ -19,9 +20,12 @@ crc32fast = "1.5.6"
 crossbeam-channel = "0.5"
 ctrlc = { version = "3.5.4", features = ["termination"] }
 futures-util = "0.3"
+messaging-accessor = { path = "crates/accessors/messaging-accessor" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.24"
+transform-engine = { path = "crates/engines/transform-engine" }
+transport-accessor = { path = "crates/accessors/transport-accessor" }
 tokio = { version = "1.55", features = ["rt", "rt-multi-thread", "time", "sync", "macros", "signal"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
