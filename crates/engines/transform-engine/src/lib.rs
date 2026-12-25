@@ -1,14 +1,8 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Turns the bytes of a Detection payload into a `Track`, on a pool of worker threads.
+//! Knows nothing about TCP or NATS.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod decode;
+mod pool;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use decode::{DecodeError, decode};
+pub use pool::{RawDetection, TransformCounts, TransformEngine, TransformStats};
