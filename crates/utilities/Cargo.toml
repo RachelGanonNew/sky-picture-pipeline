@@ -1,0 +1,15 @@
+[package]
+name = "utilities"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# Helpers for async (tokio) code. Off by default, so the thread-based crates do not
+# pull in tokio.
+async = ["dep:tokio"]
+
+[dependencies]
+tokio = { workspace = true, optional = true }
+
+[lints]
+workspace = true

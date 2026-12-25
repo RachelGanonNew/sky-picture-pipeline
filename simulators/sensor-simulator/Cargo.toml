@@ -10,6 +10,7 @@ crc32fast.workspace = true
 ctrlc.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+utilities.workspace = true
 
 [lints]
 workspace = true

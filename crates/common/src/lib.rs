@@ -1,14 +1,6 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! The Track message and its JSON form, shared by the transform engine, the REM and the
+//! Sky Picture Manager.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod track;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use track::Track;

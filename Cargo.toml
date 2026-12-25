@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/common", "crates/engines/transform-engine", "simulators/sensor-simulator"]
+members = [
+    "crates/common",
+    "crates/utilities",
+    "simulators/sensor-simulator",
+]
 
 # One place for dependency versions; crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
@@ -8,8 +12,12 @@ anyhow = "1.0.105"
 bytes = "1.12.2"
 crc32fast = "1.5.6"
 ctrlc = { version = "3.5.4", features = ["termination"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55", features = ["rt", "rt-multi-thread", "time", "sync", "macros", "signal"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+utilities = { path = "crates/utilities" }
 
 # Shared lint rules; crates opt in with `[lints] workspace = true`.
 [workspace.lints.rust]

@@ -1,10 +1,9 @@
 //! Sensor simulator: one thread per sensor, each streaming binary frames to the REM over TCP.
 
-mod backoff;
+mod connection;
 mod message;
 mod protocol;
 mod runner;
-mod sender;
 mod sensor;
 mod target;
 

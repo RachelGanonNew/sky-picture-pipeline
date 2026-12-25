@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
 
-use crate::backoff::Backoff;
-use crate::sender::Sender;
+use utilities::Backoff;
+
+use crate::connection::Connection;
 use crate::sensor::Sensor;
 
 /// 10 ms between detections = 100 detections per second per sensor.
@@ -29,11 +30,11 @@ pub fn run(sensor: &mut Sensor, address: &str, shutdown: &AtomicBool) {
     let mut backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
 
     while !shutdown.load(Ordering::Relaxed) {
-        match Sender::connect(address) {
-            Ok(mut sender) => {
+        match Connection::connect(address) {
+            Ok(mut connection) => {
                 info!(sensor_id, address, "connected");
                 backoff.reset();
-                match stream(sensor, &mut sender, shutdown) {
+                match stream(sensor, &mut connection, shutdown) {
                     Ok(()) => break,
                     Err(error) => warn!(sensor_id, %error, "connection lost"),
                 }
@@ -51,7 +52,11 @@ pub fn run(sensor: &mut Sensor, address: &str, shutdown: &AtomicBool) {
 
 /// Sends detections at a fixed rate plus a heartbeat every second.
 /// Returns `Ok` when shutdown is requested and `Err` when the connection fails.
-fn stream(sensor: &mut Sensor, sender: &mut Sender, shutdown: &AtomicBool) -> io::Result<()> {
+fn stream(
+    sensor: &mut Sensor,
+    connection: &mut Connection,
+    shutdown: &AtomicBool,
+) -> io::Result<()> {
     let start = Instant::now();
     let mut next_send = start;
     let mut next_heartbeat = start;
@@ -65,11 +70,11 @@ fn stream(sensor: &mut Sensor, sender: &mut Sender, shutdown: &AtomicBool) -> io
         sensor.update((now - last_update).as_secs_f32());
         last_update = now;
 
-        sender.send(&sensor.next_detection())?;
+        connection.send(&sensor.next_detection())?;
         sent_since_report += 1;
 
         if now >= next_heartbeat {
-            sender.send(&sensor.heartbeat())?;
+            connection.send(&sensor.heartbeat())?;
             next_heartbeat = now + HEARTBEAT_INTERVAL;
         }
 

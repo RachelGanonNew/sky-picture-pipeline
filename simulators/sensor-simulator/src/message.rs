@@ -19,7 +19,6 @@ pub struct Detection {
 }
 
 impl Detection {
-    /// Writes the 38-byte payload, big-endian, in wire order.
     fn write_payload(&self, buf: &mut impl BufMut) {
         buf.put_u16(self.sensor_id);
         buf.put_u32(self.seq);
@@ -39,7 +38,6 @@ pub struct Heartbeat {
 }
 
 impl Heartbeat {
-    /// Writes the 10-byte payload, big-endian, in wire order.
     fn write_payload(&self, buf: &mut impl BufMut) {
         buf.put_u16(self.sensor_id);
         buf.put_u64(self.timestamp_us);

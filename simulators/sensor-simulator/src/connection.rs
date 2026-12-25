@@ -11,12 +11,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A TCP connection to the REM plus a send buffer reused for every frame.
-pub struct Sender {
+pub struct Connection {
     stream: TcpStream,
     buf: Vec<u8>,
 }
 
-impl Sender {
+impl Connection {
     pub fn connect(address: &str) -> io::Result<Self> {
         let stream = connect_any(address)?;
         // Frames are small and time-stamped: send them now instead of waiting to batch (Nagle).
@@ -29,7 +29,7 @@ impl Sender {
     }
 
     /// Sends one frame. On error the stream may hold half a frame, so the caller must drop
-    /// this `Sender` and reconnect rather than send again.
+    /// this `Connection` and reconnect rather than send again.
     pub fn send(&mut self, message: &Message) -> io::Result<()> {
         protocol::encode_into(message, &mut self.buf);
         self.stream.write_all(&self.buf)
