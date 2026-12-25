@@ -30,6 +30,32 @@ services:
       RUST_LOG: "info"
     depends_on: [resource-exchange-manager]
 
+  # ---------------- Phase 2 ----------------
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  sky-picture-manager:
+    build: { context: ., dockerfile: crates/managers/sky-picture-manager/Dockerfile }
+    environment:
+      NATS_URL: "nats://nats:4222"
+      REDIS_URL: "redis://redis:6379"
+      RUST_LOG: "info"
+    depends_on: [nats, redis]
+
+  # Bonus: a web viewer for the sky picture at http://localhost:5540,
+  # already connected to the redis service.
+  redisinsight:
+    image: redis/redisinsight:latest
+    environment:
+      RI_REDIS_HOST: "redis"
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: "sky-picture"
+    ports:
+      - "5540:5540"
+    depends_on: [redis]
+
   # NATS command-line tools, only started on request:
   #   docker compose run --rm nats-box nats stream info TRACKS
   nats-box:
