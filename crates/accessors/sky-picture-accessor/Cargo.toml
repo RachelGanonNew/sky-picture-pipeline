@@ -1,0 +1,13 @@
+[package]
+name = "sky-picture-accessor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+common.workspace = true
+redis.workspace = true
+tracing.workspace = true
+utilities = { workspace = true, features = ["async"] }
+
+[lints]
+workspace = true
