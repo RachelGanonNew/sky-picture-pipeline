@@ -1,0 +1,43 @@
+services:
+  # ---------------- Phase 1 ----------------
+  nats:
+    image: nats:2
+    # -js: enable JetStream. -sd: keep its data in the volume, so a restart of NATS
+    # keeps the TRACKS stream. -m: monitoring endpoint on 8222.
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - nats-data:/data
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  resource-exchange-manager:
+    build: { context: ., dockerfile: crates/managers/resource-exchange-manager/Dockerfile }
+    environment:
+      LISTEN_ADDR: "0.0.0.0:7000"
+      NATS_URL: "nats://nats:4222"
+      RUST_LOG: "info"
+    ports:
+      - "7000:7000"
+    depends_on: [nats]
+    # Shutdown is bounded at 5 s inside the REM; give Docker a little more before SIGKILL.
+    stop_grace_period: 7s
+
+  sensor-simulator:
+    build: { context: ., dockerfile: simulators/sensor-simulator/Dockerfile }
+    environment:
+      REM_ADDR: "resource-exchange-manager:7000"
+      RUST_LOG: "info"
+    depends_on: [resource-exchange-manager]
+
+  # NATS command-line tools, only started on request:
+  #   docker compose run --rm nats-box nats stream info TRACKS
+  nats-box:
+    image: natsio/nats-box:latest
+    environment:
+      NATS_URL: "nats://nats:4222"
+    depends_on: [nats]
+    profiles: ["tools"]
+
+volumes:
+  nats-data:
