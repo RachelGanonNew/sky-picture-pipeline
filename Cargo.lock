@@ -466,6 +466,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "transport-accessor"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "crc32fast",
+ "crossbeam-channel",
+ "thiserror",
+ "tracing",
+ "utilities",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"

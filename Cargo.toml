@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/accessors/transport-accessor",
     "crates/common",
     "crates/engines/transform-engine",
     "crates/utilities",
