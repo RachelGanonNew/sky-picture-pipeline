@@ -88,7 +88,18 @@ impl TrackConsumer {
 
     /// Waits up to about a second and returns the messages that arrived, at most
     /// `MAX_BATCH`. An empty batch only means nothing new came in.
-    pub async fn next_batch(&self) -> Result<Vec<Delivery>, async_nats::Error> {
+    ///
+    /// On an error, wait a little and call it again: everything needed to work again after
+    /// a NATS restart is done here.
+    pub async fn next_batch(&mut self) -> Result<Vec<Delivery>, async_nats::Error> {
+        let result = self.fetch().await;
+        if result.is_err() {
+            self.recover().await;
+        }
+        result
+    }
+
+    async fn fetch(&self) -> Result<Vec<Delivery>, async_nats::Error> {
         let mut messages = self
             .consumer
             .fetch()
@@ -108,12 +119,16 @@ impl TrackConsumer {
         Ok(batch)
     }
 
-    /// Call after `next_batch` failed. The client reconnects to NATS by itself, but if
-    /// NATS lost its data the stream and the consumer are gone and must be created again.
-    pub async fn recover(&mut self) -> Result<(), async_nats::Error> {
-        self.consumer = create_consumer(&self.jetstream, &self.durable_name).await?;
-        info!("consumer recovered");
-        Ok(())
+    /// The client reconnects to NATS by itself, but if NATS lost its data the stream and
+    /// the consumer are gone and must be created again.
+    async fn recover(&mut self) {
+        match create_consumer(&self.jetstream, &self.durable_name).await {
+            Ok(consumer) => {
+                self.consumer = consumer;
+                info!("consumer recovered");
+            }
+            Err(error) => warn!(%error, "consumer not recovered yet"),
+        }
     }
 }
 
