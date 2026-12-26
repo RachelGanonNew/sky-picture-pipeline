@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use common::Track;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
-use redis::{RedisResult, Script};
+use redis::{AsyncCommands, RedisResult};
 use tracing::{info, warn};
 use utilities::{Backoff, sleep_unless_shutdown};
 
 /// A target not updated for this long disappears from the picture.
-pub const TRACK_TTL: Duration = Duration::from_secs(30);
+const TRACK_TTL_SECS: i64 = 30;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -36,7 +36,6 @@ pub struct SkyPictureStore {
     /// Reconnects by itself after a Redis restart; commands sent meanwhile fail, and the
     /// caller retries them.
     connection: ConnectionManager,
-    script: Script,
 }
 
 impl SkyPictureStore {
@@ -48,10 +47,7 @@ impl SkyPictureStore {
             match try_connect(redis_url).await {
                 Ok(connection) => {
                     info!(redis_url, "connected to Redis");
-                    return Some(Self {
-                        connection,
-                        script: Script::new(include_str!("store_track.lua")),
-                    });
+                    return Some(Self { connection });
                 }
                 Err(error) => warn!(redis_url, %error, "Redis not available yet"),
             }
@@ -65,11 +61,23 @@ impl SkyPictureStore {
     ///
     /// "Newer" is decided by `timestamp_us`, the time the sensor measured it, not the
     /// order of arrival: a redelivered old message must not replace a later one.
+    ///
+    /// The check and the write are two steps, which is safe because the SPM is the only
+    /// writer and stores one Track at a time (`&mut self`). With several SPMs, another one
+    /// could write in between, and both steps would have to run inside Redis.
     pub async fn store(&mut self, track: &Track) -> RedisResult<StoreOutcome> {
-        let mut invocation = self.script.key(track_key(track.sensor_id, track.target_id));
-        invocation
-            .arg(track.timestamp_us)
-            .arg(TRACK_TTL.as_secs())
+        let key = track_key(track.sensor_id, track.target_id);
+
+        let stored: Option<u64> = self.connection.hget(&key, "timestamp_us").await?;
+        if stored.is_some_and(|stored| stored > track.timestamp_us) {
+            return Ok(StoreOutcome::Stale);
+        }
+
+        redis::pipe()
+            // MULTI/EXEC: the write and its TTL are applied together or not at all.
+            .atomic()
+            .cmd("HSET")
+            .arg(&key)
             .arg("sensor_id")
             .arg(track.sensor_id)
             .arg("seq")
@@ -89,15 +97,11 @@ impl SkyPictureStore {
             .arg("rcs_dbsm")
             .arg(track.rcs_dbsm)
             .arg("received_at_us")
-            .arg(track.received_at_us);
-        // Sends EVALSHA; if Redis does not know the script yet (first call, or after a
-        // restart emptied its script cache), loads it and tries again.
-        let written: i64 = invocation.invoke_async(&mut self.connection).await?;
-        Ok(if written == 1 {
-            StoreOutcome::Written
-        } else {
-            StoreOutcome::Stale
-        })
+            .arg(track.received_at_us)
+            .expire(&key, TRACK_TTL_SECS)
+            .exec_async(&mut self.connection)
+            .await?;
+        Ok(StoreOutcome::Written)
     }
 }
 
