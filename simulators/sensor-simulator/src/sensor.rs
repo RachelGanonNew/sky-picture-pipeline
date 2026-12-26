@@ -12,10 +12,7 @@ pub struct Sensor {
 }
 
 impl Sensor {
-    /// # Panics
-    /// If `target_count` is 0: a sensor needs at least one target to report.
     pub fn new(id: u16, target_count: u32) -> Self {
-        assert!(target_count > 0, "a sensor needs at least one target");
         Self {
             id,
             seq: 0,
@@ -34,9 +31,9 @@ impl Sensor {
         }
     }
 
-    /// Reports the next target in round-robin order.
-    pub fn next_detection(&mut self) -> Message {
-        let target = &self.targets[self.next_target];
+    /// Reports the next target in round-robin order, or `None` if the sensor sees no targets.
+    pub fn next_detection(&mut self) -> Option<Message> {
+        let target = self.targets.get(self.next_target)?;
         let detection = Detection {
             sensor_id: self.id,
             seq: self.seq,
@@ -51,7 +48,7 @@ impl Sensor {
 
         self.seq = self.seq.wrapping_add(1);
         self.next_target = (self.next_target + 1) % self.targets.len();
-        Message::Detection(detection)
+        Some(Message::Detection(detection))
     }
 
     pub fn heartbeat(&self) -> Message {
@@ -77,15 +74,18 @@ mod tests {
     fn cycles_through_targets_and_counts_seq() {
         let mut sensor = Sensor::new(3, 2);
         let ids: Vec<_> = (0..3)
-            .map(|_| target_id(&sensor.next_detection()))
+            .map(|_| target_id(&sensor.next_detection().unwrap()))
             .collect();
         assert_eq!(ids, [1, 2, 1]);
         assert_eq!(sensor.seq, 3);
     }
 
     #[test]
-    #[should_panic(expected = "at least one target")]
-    fn rejects_zero_targets() {
-        let _ = Sensor::new(1, 0);
+    fn without_targets_there_is_no_detection_but_still_a_heartbeat() {
+        let mut sensor = Sensor::new(1, 0);
+        sensor.update(1.0);
+        assert!(sensor.next_detection().is_none());
+        assert_eq!(sensor.seq, 0);
+        assert!(matches!(sensor.heartbeat(), Message::Heartbeat(_)));
     }
 }

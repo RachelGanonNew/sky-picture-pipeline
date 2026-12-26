@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::tick;
 use tracing::{debug, info, warn};
 
 use utilities::Backoff;
@@ -59,10 +60,11 @@ fn stream(
 ) -> io::Result<()> {
     let start = Instant::now();
     let mut next_send = start;
-    let mut next_heartbeat = start;
     let mut last_update = start;
     let mut next_report = start + REPORT_INTERVAL;
     let mut sent_since_report: u32 = 0;
+    // A timer that puts a message in this channel every second, by itself.
+    let heartbeat_timer = tick(HEARTBEAT_INTERVAL);
 
     while !shutdown.load(Ordering::Relaxed) {
         let now = Instant::now();
@@ -70,12 +72,15 @@ fn stream(
         sensor.update((now - last_update).as_secs_f32());
         last_update = now;
 
-        connection.send(&sensor.next_detection())?;
-        sent_since_report += 1;
+        // A sensor that sees nothing sends only heartbeats.
+        if let Some(detection) = sensor.next_detection() {
+            connection.send(&detection)?;
+            sent_since_report += 1;
+        }
 
-        if now >= next_heartbeat {
+        // Does not wait: only asks whether the timer has fired since the last round.
+        if heartbeat_timer.try_recv().is_ok() {
             connection.send(&sensor.heartbeat())?;
-            next_heartbeat = now + HEARTBEAT_INTERVAL;
         }
 
         if now >= next_report {

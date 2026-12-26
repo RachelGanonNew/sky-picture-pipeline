@@ -1178,6 +1178,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "crc32fast",
+ "crossbeam-channel",
  "ctrlc",
  "tracing",
  "tracing-subscriber",
