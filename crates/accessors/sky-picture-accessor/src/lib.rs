@@ -102,6 +102,8 @@ impl SkyPictureStore {
 async fn try_connect(redis_url: &str) -> RedisResult<ConnectionManager> {
     let client = redis::Client::open(redis_url)?;
     let config = ConnectionManagerConfig::new()
+        // One attempt at a time: the retries, and noticing a shutdown, are up to our code.
+        .set_number_of_retries(0)
         .set_connection_timeout(Some(CONNECT_TIMEOUT))
         .set_response_timeout(Some(RESPONSE_TIMEOUT));
     client.get_connection_manager_with_config(config).await
