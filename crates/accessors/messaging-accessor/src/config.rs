@@ -1,4 +1,5 @@
-//! Everything that can be tuned in this crate. The stream itself is defined in `stream.rs`.
+//! Everything that can be tuned in this crate. The name and the subjects of the stream are
+//! not here but in `stream.rs`: they are the contract between the REM and the SPM.
 
 use std::time::Duration;
 
@@ -22,6 +23,14 @@ impl MessagingConfig {
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const INITIAL_BACKOFF: Duration = Duration::from_millis(200);
 pub const MAX_BACKOFF: Duration = Duration::from_secs(5);
+
+// --- The stream ---
+// Used only when the stream is created; an existing stream keeps its settings.
+
+/// Old Tracks are useless for a live picture; this keeps the stream from growing forever.
+pub const STREAM_MAX_AGE: Duration = Duration::from_secs(60 * 60);
+/// A message ID seen again within this window is a retry and is stored only once.
+pub const DUPLICATE_WINDOW: Duration = Duration::from_secs(2 * 60);
 
 // --- Publishing ---
 
