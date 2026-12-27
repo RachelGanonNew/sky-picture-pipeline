@@ -1,20 +1,16 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use messaging_accessor::PublisherStats;
 use tracing::info;
 use transform_engine::TransformStats;
 use transport_accessor::TransportStats;
 
+use crate::config::{REPORT_INTERVAL, SHUTDOWN_POLL};
 use crate::dispatcher::DispatchStats;
 
-pub const REPORT_INTERVAL: Duration = Duration::from_secs(5);
-/// Longest single sleep, so a shutdown is noticed quickly.
-const SHUTDOWN_POLL: Duration = Duration::from_millis(100);
-
-/// The counters of every stage. Each component owns its own; the manager only reads them.
 #[derive(Clone)]
 pub struct PipelineStats {
     pub transport: Arc<TransportStats>,
@@ -24,9 +20,7 @@ pub struct PipelineStats {
 }
 
 impl PipelineStats {
-    /// One log line with every counter, in pipeline order. When all is well,
-    /// detections ≈ decoded ≈ published, and dropped, decode_errors and lost stay at 0.
-    pub fn log(&self, message: &str, detections_per_s: u64, published_per_s: u64) {
+    pub fn log_counters(&self, message: &str, detections_per_s: u64, published_per_s: u64) {
         let transport = self.transport.snapshot();
         let dispatch = self.dispatch.snapshot();
         let transform = self.transform.snapshot();
@@ -50,9 +44,7 @@ impl PipelineStats {
     }
 }
 
-/// Logs the counters every `REPORT_INTERVAL` until shutdown, with the rates over the last
-/// interval (compare them with the ~500 per second the simulator sends).
-pub fn run(stats: &PipelineStats, shutdown: &AtomicBool) {
+pub fn report_until_shutdown(stats: &PipelineStats, shutdown: &AtomicBool) {
     let mut previous_detections = 0;
     let mut previous_published = 0;
     let mut next_report = Instant::now() + REPORT_INTERVAL;
@@ -67,7 +59,7 @@ pub fn run(stats: &PipelineStats, shutdown: &AtomicBool) {
 
         let detections = stats.dispatch.snapshot().detections;
         let published = stats.publisher.snapshot().published;
-        stats.log(
+        stats.log_counters(
             "counters",
             per_second(detections, previous_detections),
             per_second(published, previous_published),

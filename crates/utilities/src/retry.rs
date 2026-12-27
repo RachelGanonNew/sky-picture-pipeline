@@ -5,8 +5,6 @@ use tracing::warn;
 
 use crate::{Backoff, sleep_unless_shutdown};
 
-/// Runs `attempt` until it succeeds, waiting longer after each failure.
-/// Returns `None` only if shutdown is requested first. `action` is used in the log.
 pub async fn retry_until_ok<T, E: Display>(
     action: &str,
     mut backoff: Backoff,

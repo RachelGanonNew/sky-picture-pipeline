@@ -1,7 +1,3 @@
-//! Runs the real listener on a loopback port and talks to it with plain TCP clients.
-
-// A failed setup step should fail the test loudly; `allow-unwrap-in-tests` covers only
-// `#[test]` functions, not the helpers in this file.
 #![allow(clippy::unwrap_used)]
 
 use std::io::{ErrorKind, Read, Write};
@@ -53,7 +49,6 @@ fn frame_bytes(message_type: u8, payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// True once the listener has closed our connection (FIN or RST, depending on the OS).
 fn is_closed_by_listener(stream: &mut TcpStream) -> bool {
     let mut buf = [0_u8; 16];
     match stream.read(&mut buf) {
@@ -122,7 +117,6 @@ fn back_pressure_is_not_counted_as_silence() {
     let running = start_with_queue(idle_timeout, 1);
     let mut client = connect(&running);
 
-    // The second frame blocks the connection thread, because the queue holds only one.
     client.write_all(&frame_bytes(2, b"one")).unwrap();
     client.write_all(&frame_bytes(2, b"two")).unwrap();
     std::thread::sleep(idle_timeout * 2);

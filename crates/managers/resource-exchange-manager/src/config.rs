@@ -1,9 +1,18 @@
 use std::env;
 use std::num::NonZeroUsize;
 use std::thread;
+use std::time::Duration;
 
 use anyhow::Context;
+use utilities::env_or_default;
 
+pub const NATS_CLIENT_NAME: &str = "resource-exchange-manager";
+pub const QUEUE_LEN: usize = 1024;
+pub const REPORT_INTERVAL: Duration = Duration::from_secs(5);
+pub const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(5);
+pub const SHUTDOWN_POLL: Duration = Duration::from_millis(100);
+
+const DEFAULT_WORKERS: usize = 2;
 const DEFAULT_LISTEN_ADDR: &str = "0.0.0.0:7000";
 const DEFAULT_NATS_URL: &str = "nats://127.0.0.1:4222";
 
@@ -21,16 +30,12 @@ impl ResourceExchangeManagerConfig {
                 .parse::<NonZeroUsize>()
                 .with_context(|| format!("WORKERS must be a positive number, got {value:?}"))?
                 .get(),
-            Err(_) => thread::available_parallelism().map_or(2, NonZeroUsize::get),
+            Err(_) => thread::available_parallelism().map_or(DEFAULT_WORKERS, NonZeroUsize::get),
         };
         Ok(Self {
-            listen_addr: var_or("LISTEN_ADDR", DEFAULT_LISTEN_ADDR),
-            nats_url: var_or("NATS_URL", DEFAULT_NATS_URL),
+            listen_addr: env_or_default("LISTEN_ADDR", DEFAULT_LISTEN_ADDR),
+            nats_url: env_or_default("NATS_URL", DEFAULT_NATS_URL),
             workers,
         })
     }
-}
-
-fn var_or(name: &str, default: &str) -> String {
-    env::var(name).unwrap_or_else(|_| default.to_owned())
 }

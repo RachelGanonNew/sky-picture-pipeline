@@ -1,6 +1,3 @@
-//! Receives bytes from the sensors over TCP and cuts them into checked frames.
-//! Knows the frame format, but not what is inside a payload.
-
 mod config;
 mod frame;
 mod listener;

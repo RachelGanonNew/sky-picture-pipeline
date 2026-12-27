@@ -1,5 +1,7 @@
+const KEY_PREFIX: &str = "track";
+
 pub fn track_key(sensor_id: u16, target_id: u32) -> String {
-    format!("track:{sensor_id}:{target_id}")
+    format!("{KEY_PREFIX}:{sensor_id}:{target_id}")
 }
 
 #[cfg(test)]

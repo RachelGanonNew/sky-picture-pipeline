@@ -1050,9 +1050,9 @@ dependencies = [
  "ctrlc",
  "messaging-accessor",
  "tracing",
- "tracing-subscriber",
  "transform-engine",
  "transport-accessor",
+ "utilities",
 ]
 
 [[package]]
@@ -1181,7 +1181,6 @@ dependencies = [
  "crossbeam-channel",
  "ctrlc",
  "tracing",
- "tracing-subscriber",
  "utilities",
 ]
 
@@ -1333,12 +1332,10 @@ dependencies = [
 name = "sky-picture-manager"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "messaging-accessor",
  "sky-picture-accessor",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "utilities",
 ]
 
@@ -1713,6 +1710,7 @@ version = "0.1.0"
 dependencies = [
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

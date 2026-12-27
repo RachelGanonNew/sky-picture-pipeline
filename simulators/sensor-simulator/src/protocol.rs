@@ -1,5 +1,3 @@
-//! Wire format: 8-byte header, payload, then a CRC32 over everything before it. All big-endian.
-
 use bytes::BufMut;
 
 use crate::message::{DETECTION_PAYLOAD_LEN, Message};
@@ -9,13 +7,9 @@ const VERSION: u8 = 1;
 
 const HEADER_LEN: usize = 8;
 const CRC_LEN: usize = 4;
-/// The largest frame the simulator sends (a Detection), used to size the send buffer once.
 pub const MAX_FRAME_LEN: usize = HEADER_LEN + DETECTION_PAYLOAD_LEN as usize + CRC_LEN;
 
-/// Encodes `message` as one frame into `buf`, replacing what it held.
-///
-/// The caller keeps `buf` between calls, so after the first frame no allocation happens.
-pub fn encode_into(message: &Message, buf: &mut Vec<u8>) {
+pub fn encode_frame_into(message: &Message, buf: &mut Vec<u8>) {
     buf.clear();
     buf.put_u16(MAGIC);
     buf.put_u8(VERSION);
@@ -50,7 +44,7 @@ mod tests {
     #[test]
     fn detection_frame_is_50_bytes() {
         let mut frame = Vec::new();
-        encode_into(&detection(), &mut frame);
+        encode_frame_into(&detection(), &mut frame);
 
         assert_eq!(frame.len(), 50);
         assert_eq!(frame.len(), MAX_FRAME_LEN);
@@ -64,7 +58,7 @@ mod tests {
             timestamp_us: 0,
         });
         let mut frame = Vec::new();
-        encode_into(&message, &mut frame);
+        encode_frame_into(&message, &mut frame);
 
         assert_eq!(frame.len(), 22);
         assert_eq!(frame[..8], [0x53, 0x50, 1, 2, 0, 0, 0, 10]);
@@ -75,10 +69,10 @@ mod tests {
     #[test]
     fn reused_buffer_holds_only_the_latest_frame() {
         let mut frame = Vec::new();
-        encode_into(&detection(), &mut frame);
+        encode_frame_into(&detection(), &mut frame);
         let capacity = frame.capacity();
 
-        encode_into(
+        encode_frame_into(
             &Message::Heartbeat(Heartbeat {
                 sensor_id: 1,
                 timestamp_us: 0,

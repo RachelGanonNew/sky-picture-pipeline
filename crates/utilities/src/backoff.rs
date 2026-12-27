@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-/// Exponential backoff: each delay doubles the previous one, capped at `max`.
+const GROWTH_FACTOR: u32 = 2;
+
 pub struct Backoff {
     initial: Duration,
     max: Duration,
@@ -16,14 +17,12 @@ impl Backoff {
         }
     }
 
-    /// Returns the delay to wait now and doubles the next one.
     pub fn next_delay(&mut self) -> Duration {
         let delay = self.current;
-        self.current = self.current.saturating_mul(2).min(self.max);
+        self.current = self.current.saturating_mul(GROWTH_FACTOR).min(self.max);
         delay
     }
 
-    /// Starts again from the initial delay; call after a successful connect.
     pub fn reset(&mut self) {
         self.current = self.initial;
     }

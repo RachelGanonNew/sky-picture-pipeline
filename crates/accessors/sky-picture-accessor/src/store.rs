@@ -9,7 +9,6 @@ use crate::connection::connect;
 use crate::fields::{TIMESTAMP_FIELD, track_fields};
 use crate::key::track_key;
 
-/// What happened to a Track given to [`SkyPictureStore::store`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreOutcome {
     Written,

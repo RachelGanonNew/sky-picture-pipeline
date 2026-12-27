@@ -7,10 +7,8 @@ use common::Track;
 use crossbeam_channel::{Receiver, Sender};
 use tracing::{debug, error, warn};
 
-use crate::decode::decode;
+use crate::decode::decode_detection;
 
-/// The engine's input: the raw bytes of one Detection payload and when they arrived.
-/// The engine does not know where they came from (TCP, a file, a test).
 #[derive(Debug)]
 pub struct RawDetection {
     pub payload: Vec<u8>,
@@ -25,9 +23,7 @@ pub struct TransformStats {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TransformCounts {
-    /// Payloads turned into a Track and passed on.
     pub decoded: u64,
-    /// Payloads dropped because they could not be decoded.
     pub decode_errors: u64,
 }
 
@@ -40,22 +36,12 @@ impl TransformStats {
     }
 }
 
-/// A pool of worker threads that decode payloads into Tracks.
-///
-/// All workers take from the same `input` channel (crossbeam channels can have many
-/// receivers), so whichever worker is free takes the next payload. Because of that,
-/// Tracks of one sensor may come out in a slightly different order than they went in.
 pub struct TransformEngine {
     workers: Vec<JoinHandle<()>>,
     stats: Arc<TransformStats>,
 }
 
 impl TransformEngine {
-    /// Starts `worker_count` workers (at least one). They stop by themselves when every
-    /// sender of `input` is dropped and the channel is empty, or when `output` is closed.
-    ///
-    /// Takes the channel ends by value: if the caller kept a copy, the workers would never
-    /// see the channels close and shutdown would hang.
     pub fn start(
         worker_count: usize,
         input: Receiver<RawDetection>,
@@ -69,10 +55,8 @@ impl TransformEngine {
                 let stats = Arc::clone(&stats);
                 thread::Builder::new()
                     .name(format!("transform-{index}"))
-                    .spawn(move || work(&input, &output, &stats))
+                    .spawn(move || decode_detections(&input, &output, &stats))
             })
-            // If one spawn fails, the workers already started still end once the
-            // channels close, because they hold only clones of them.
             .collect::<io::Result<Vec<_>>>()?;
         Ok(Self { workers, stats })
     }
@@ -90,13 +74,14 @@ impl TransformEngine {
     }
 }
 
-fn work(input: &Receiver<RawDetection>, output: &Sender<Track>, stats: &TransformStats) {
-    // `iter()` blocks for the next payload and ends when the channel is closed and empty.
+fn decode_detections(
+    input: &Receiver<RawDetection>,
+    output: &Sender<Track>,
+    stats: &TransformStats,
+) {
     for raw in input.iter() {
-        match decode(&raw.payload, raw.received_at_us) {
+        match decode_detection(&raw.payload, raw.received_at_us) {
             Ok(track) => {
-                // The Track is moved into the channel, not copied. Blocks while the
-                // publisher is behind: this is how back-pressure travels upstream.
                 if output.send(track).is_err() {
                     debug!("output closed, worker stopping");
                     return;
@@ -180,7 +165,6 @@ mod tests {
 
         input_sender.send(raw(payload(1))).unwrap();
         input_sender.send(raw(payload(2))).unwrap();
-        // Both workers fail their send and exit, although the input is still open.
         engine.join();
     }
 }

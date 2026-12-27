@@ -5,6 +5,8 @@ const MAGIC: u16 = 0x5350;
 const VERSION: u8 = 1;
 const HEADER_LEN: usize = 8;
 const CRC_LEN: usize = 4;
+const DETECTION_TYPE: u8 = 1;
+const HEARTBEAT_TYPE: u8 = 2;
 const MAX_PAYLOAD_LEN: usize = 65_536;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +54,7 @@ impl FrameDecoder {
         Self::default()
     }
 
-    pub fn push(&mut self, bytes: &[u8]) {
+    pub fn push_bytes(&mut self, bytes: &[u8]) {
         self.buf.extend_from_slice(bytes);
     }
 
@@ -73,7 +75,6 @@ impl FrameDecoder {
         if version != VERSION {
             return Err(FrameError::UnsupportedVersion(version));
         }
-        // Checked before we wait for the payload or allocate memory for it.
         if payload_len > MAX_PAYLOAD_LEN {
             return Err(FrameError::PayloadTooLarge(payload_len));
         }
@@ -84,21 +85,21 @@ impl FrameDecoder {
             return Ok(None);
         }
 
-        let result = check_frame(&self.buf[..frame_len], crc_start, message_type);
+        let result = parse_frame(&self.buf[..frame_len], crc_start, message_type);
         self.buf.drain(..frame_len);
         result.map(Some)
     }
 }
 
-fn check_frame(frame: &[u8], crc_start: usize, message_type: u8) -> Result<Frame, FrameError> {
+fn parse_frame(frame: &[u8], crc_start: usize, message_type: u8) -> Result<Frame, FrameError> {
     let (content, mut crc) = frame.split_at(crc_start);
     if crc32fast::hash(content) != crc.get_u32() {
         return Err(FrameError::BadCrc);
     }
 
     let message_type = match message_type {
-        1 => MessageType::Detection,
-        2 => MessageType::Heartbeat,
+        DETECTION_TYPE => MessageType::Detection,
+        HEARTBEAT_TYPE => MessageType::Heartbeat,
         other => return Err(FrameError::UnknownMessageType(other)),
     };
     Ok(Frame {
@@ -112,7 +113,6 @@ mod tests {
     use super::*;
     use bytes::BufMut;
 
-    /// A real Detection frame printed by the simulator.
     const SIMULATOR_FRAME: [u8; 50] = [
         0x53, 0x50, 0x01, 0x01, 0x00, 0x00, 0x00, 0x26, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x06, 0x63, 0x54, 0xee, 0x7a, 0x4b, 0x94, 0x00, 0x00, 0x00, 0x01, 0x44, 0x89, 0x80, 0x00,
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn reads_a_frame_from_the_simulator() {
         let mut decoder = FrameDecoder::new();
-        decoder.push(&SIMULATOR_FRAME);
+        decoder.push_bytes(&SIMULATOR_FRAME);
 
         let frame = decoder.next_frame().unwrap().unwrap();
         assert_eq!(frame.message_type, MessageType::Detection);
@@ -157,10 +157,10 @@ mod tests {
         let (last, start) = bytes.split_last().unwrap();
 
         for byte in start {
-            decoder.push(&[*byte]);
+            decoder.push_bytes(&[*byte]);
             assert_eq!(decoder.next_frame(), Ok(None));
         }
-        decoder.push(&[*last]);
+        decoder.push_bytes(&[*last]);
         assert_eq!(decoder.next_frame(), Ok(Some(heartbeat(b"hello"))));
     }
 
@@ -172,12 +172,12 @@ mod tests {
         bytes.extend(&half[..6]);
 
         let mut decoder = FrameDecoder::new();
-        decoder.push(&bytes);
+        decoder.push_bytes(&bytes);
         assert_eq!(decoder.next_frame(), Ok(Some(heartbeat(b"one"))));
         assert_eq!(decoder.next_frame(), Ok(Some(heartbeat(b"two"))));
         assert_eq!(decoder.next_frame(), Ok(None));
 
-        decoder.push(&half[6..]);
+        decoder.push_bytes(&half[6..]);
         assert_eq!(decoder.next_frame(), Ok(Some(heartbeat(b"three"))));
     }
 
@@ -188,7 +188,7 @@ mod tests {
         bytes.extend(frame_bytes(2, b"good"));
 
         let mut decoder = FrameDecoder::new();
-        decoder.push(&bytes);
+        decoder.push_bytes(&bytes);
         let error = decoder.next_frame().unwrap_err();
         assert_eq!(error, FrameError::BadCrc);
         assert!(!error.is_fatal());
@@ -201,7 +201,7 @@ mod tests {
         bytes.extend(frame_bytes(2, b"good"));
 
         let mut decoder = FrameDecoder::new();
-        decoder.push(&bytes);
+        decoder.push_bytes(&bytes);
         assert_eq!(decoder.next_frame(), Err(FrameError::UnknownMessageType(9)));
         assert_eq!(decoder.next_frame(), Ok(Some(heartbeat(b"good"))));
     }
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn bad_magic_is_fatal() {
         let mut decoder = FrameDecoder::new();
-        decoder.push(b"GET / HTTP/1.1");
+        decoder.push_bytes(b"GET / HTTP/1.1");
         let error = decoder.next_frame().unwrap_err();
         assert_eq!(error, FrameError::BadMagic(0x4745));
         assert!(error.is_fatal());
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn huge_length_is_refused_from_the_header_alone() {
         let mut decoder = FrameDecoder::new();
-        decoder.push(&[0x53, 0x50, 1, 1, 0xff, 0xff, 0xff, 0xff]);
+        decoder.push_bytes(&[0x53, 0x50, 1, 1, 0xff, 0xff, 0xff, 0xff]);
         let error = decoder.next_frame().unwrap_err();
         assert_eq!(error, FrameError::PayloadTooLarge(4_294_967_295));
         assert!(error.is_fatal());
@@ -228,7 +228,7 @@ mod tests {
     fn largest_allowed_payload_is_accepted() {
         let payload = vec![7; MAX_PAYLOAD_LEN];
         let mut decoder = FrameDecoder::new();
-        decoder.push(&frame_bytes(2, &payload));
+        decoder.push_bytes(&frame_bytes(2, &payload));
         assert_eq!(decoder.next_frame(), Ok(Some(heartbeat(&payload))));
     }
 }

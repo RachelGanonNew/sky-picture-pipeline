@@ -1,9 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Counters updated by the connection threads and read by whoever reports them (the REM).
-///
-/// Each counter is independent, so `Relaxed` is enough: we only need every increment
-/// to be counted, not to be ordered against other memory.
 #[derive(Debug, Default)]
 pub struct TransportStats {
     connections_opened: AtomicU64,
@@ -12,16 +8,11 @@ pub struct TransportStats {
     frames_dropped: AtomicU64,
 }
 
-/// A copy of the counters at one moment, for logging.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TransportCounts {
-    /// Connections accepted since start.
     pub connections_opened: u64,
-    /// Connections open right now.
     pub connections_active: u64,
-    /// Frames with a good CRC and a known type, passed on.
     pub frames_received: u64,
-    /// Frames dropped because of a bad CRC or an unknown type.
     pub frames_dropped: u64,
 }
 

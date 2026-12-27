@@ -4,53 +4,40 @@ use thiserror::Error;
 
 const DETECTION_PAYLOAD_LEN: usize = 38;
 
-#[derive(Debug, PartialEq, Eq, Error)]
+#[derive(Debug, PartialEq, Error)]
 pub enum DecodeError {
     #[error("detection payload must be {DETECTION_PAYLOAD_LEN} bytes, got {0}")]
     WrongLength(usize),
-    #[error("field {0} is not a finite number")]
-    NotFinite(&'static str),
+    #[error("{0} is not a finite number")]
+    NotFinite(f32),
 }
 
-/// Decodes one Detection payload (big-endian, without the header and the CRC).
-pub fn decode(mut payload: &[u8], received_at_us: u64) -> Result<Track, DecodeError> {
-    // Checked first, because the `get_*` calls below panic if there are too few bytes.
+pub fn decode_detection(mut payload: &[u8], received_at_us: u64) -> Result<Track, DecodeError> {
     if payload.len() != DETECTION_PAYLOAD_LEN {
         return Err(DecodeError::WrongLength(payload.len()));
     }
 
-    // The fields are read in the order they are written here, which is the wire order.
-    let track = Track {
+    Ok(Track {
         sensor_id: payload.get_u16(),
         seq: payload.get_u32(),
         timestamp_us: payload.get_u64(),
         target_id: payload.get_u32(),
-        range_m: payload.get_f32(),
-        azimuth_deg: payload.get_f32(),
-        elevation_deg: payload.get_f32(),
-        radial_velocity_mps: payload.get_f32(),
-        rcs_dbsm: payload.get_f32(),
+        range_m: read_finite_f32(&mut payload)?,
+        azimuth_deg: read_finite_f32(&mut payload)?,
+        elevation_deg: read_finite_f32(&mut payload)?,
+        radial_velocity_mps: read_finite_f32(&mut payload)?,
+        rcs_dbsm: read_finite_f32(&mut payload)?,
         received_at_us,
-    };
-    check_finite(&track)?;
-    Ok(track)
+    })
 }
 
-/// JSON has no NaN or infinity: they become `null`, which the consumer could not read back.
-fn check_finite(track: &Track) -> Result<(), DecodeError> {
-    let fields = [
-        ("range_m", track.range_m),
-        ("azimuth_deg", track.azimuth_deg),
-        ("elevation_deg", track.elevation_deg),
-        ("radial_velocity_mps", track.radial_velocity_mps),
-        ("rcs_dbsm", track.rcs_dbsm),
-    ];
-    for (name, value) in fields {
-        if !value.is_finite() {
-            return Err(DecodeError::NotFinite(name));
-        }
+fn read_finite_f32(payload: &mut &[u8]) -> Result<f32, DecodeError> {
+    let value = payload.get_f32();
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(DecodeError::NotFinite(value))
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -74,7 +61,7 @@ mod tests {
 
     #[test]
     fn decodes_every_field() {
-        let track = decode(&payload(1200.0), 2_000).unwrap();
+        let track = decode_detection(&payload(1200.0), 2_000).unwrap();
         let expected = Track {
             sensor_id: 3,
             seq: 42,
@@ -93,13 +80,16 @@ mod tests {
     #[test]
     fn rejects_a_wrong_length() {
         let payload = payload(1200.0);
-        assert_eq!(decode(&payload[..37], 0), Err(DecodeError::WrongLength(37)));
-        assert_eq!(decode(&[], 0), Err(DecodeError::WrongLength(0)));
+        assert_eq!(
+            decode_detection(&payload[..37], 0),
+            Err(DecodeError::WrongLength(37))
+        );
+        assert_eq!(decode_detection(&[], 0), Err(DecodeError::WrongLength(0)));
     }
 
     #[test]
     fn rejects_nan() {
-        let result = decode(&payload(f32::NAN), 0);
-        assert_eq!(result, Err(DecodeError::NotFinite("range_m")));
+        let result = decode_detection(&payload(f32::NAN), 0);
+        assert!(matches!(result, Err(DecodeError::NotFinite(_))));
     }
 }

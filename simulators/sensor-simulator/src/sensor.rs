@@ -3,7 +3,6 @@ use utilities::now_us;
 use crate::message::{Detection, Heartbeat, Message};
 use crate::target::Target;
 
-/// One simulated sensor: its targets, and the sequence number of its next detection.
 pub struct Sensor {
     id: u16,
     seq: u32,
@@ -25,13 +24,12 @@ impl Sensor {
         self.id
     }
 
-    pub fn update(&mut self, seconds: f32) {
+    pub fn move_targets(&mut self, seconds: f32) {
         for target in &mut self.targets {
-            target.update(seconds);
+            target.advance(seconds);
         }
     }
 
-    /// Reports the next target in round-robin order, or `None` if the sensor sees no targets.
     pub fn next_detection(&mut self) -> Option<Message> {
         let target = self.targets.get(self.next_target)?;
         let detection = Detection {
@@ -83,7 +81,7 @@ mod tests {
     #[test]
     fn without_targets_there_is_no_detection_but_still_a_heartbeat() {
         let mut sensor = Sensor::new(1, 0);
-        sensor.update(1.0);
+        sensor.move_targets(1.0);
         assert!(sensor.next_detection().is_none());
         assert_eq!(sensor.seq, 0);
         assert!(matches!(sensor.heartbeat(), Message::Heartbeat(_)));

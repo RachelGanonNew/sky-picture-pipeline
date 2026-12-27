@@ -38,7 +38,6 @@ mod tests {
 
         assert_eq!(fields.len(), 10);
         assert!(has("range_m", "1200.1"));
-        // `store` reads this one back to find out which Track is newer.
         assert!(has(TIMESTAMP_FIELD, "1798066289658772"));
     }
 }

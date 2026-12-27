@@ -1,4 +1,11 @@
-use std::env;
+use std::time::Duration;
+
+use utilities::env_or_default;
+
+pub const NATS_CLIENT_NAME: &str = "sky-picture-manager";
+pub const REPORT_INTERVAL: Duration = Duration::from_secs(5);
+pub const INITIAL_BACKOFF: Duration = Duration::from_millis(200);
+pub const MAX_BACKOFF: Duration = Duration::from_secs(5);
 
 const DEFAULT_NATS_URL: &str = "nats://127.0.0.1:4222";
 const DEFAULT_REDIS_URL: &str = "redis://127.0.0.1:6379";
@@ -12,12 +19,8 @@ pub struct SkyPictureManagerConfig {
 impl SkyPictureManagerConfig {
     pub fn from_env() -> Self {
         Self {
-            nats_url: var_or("NATS_URL", DEFAULT_NATS_URL),
-            redis_url: var_or("REDIS_URL", DEFAULT_REDIS_URL),
+            nats_url: env_or_default("NATS_URL", DEFAULT_NATS_URL),
+            redis_url: env_or_default("REDIS_URL", DEFAULT_REDIS_URL),
         }
     }
-}
-
-fn var_or(name: &str, default: &str) -> String {
-    env::var(name).unwrap_or_else(|_| default.to_owned())
 }

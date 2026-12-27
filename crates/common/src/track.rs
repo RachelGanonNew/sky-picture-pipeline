@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// A Detection plus the time the REM received it. Sent to NATS as JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub sensor_id: u16,

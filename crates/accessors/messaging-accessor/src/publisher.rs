@@ -14,7 +14,7 @@ use utilities::{Backoff, sleep_unless_shutdown};
 
 use crate::config::{INITIAL_BACKOFF, MAX_BACKOFF, MessagingConfig, PUBLISH_BATCH};
 use crate::connection::connect;
-use crate::stream::{ensure_stream, subject};
+use crate::stream::{ensure_stream, subject_for_sensor};
 
 #[derive(Debug, Default)]
 pub struct PublisherStats {
@@ -25,11 +25,8 @@ pub struct PublisherStats {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PublisherCounts {
-    /// Tracks stored by JetStream (the ack came back).
     pub published: u64,
-    /// Failed attempts; each of them is retried.
     pub publish_failures: u64,
-    /// Tracks given up on: could not be encoded, or still unpublished at shutdown.
     pub lost: u64,
 }
 
@@ -43,11 +40,6 @@ impl PublisherStats {
     }
 }
 
-/// Publishes every Track from `input` to JetStream and waits for its ack.
-///
-/// The NATS client is async (tokio), the rest of the REM uses plain threads. This type
-/// hides that: it owns one thread that runs a small tokio runtime, and one thread that
-/// moves Tracks from the crossbeam channel into a tokio channel the async code can await.
 pub struct TrackPublisher {
     forwarder: JoinHandle<()>,
     publisher: JoinHandle<()>,
@@ -55,11 +47,6 @@ pub struct TrackPublisher {
 }
 
 impl TrackPublisher {
-    /// Starts publishing. Returns at once; connecting to NATS happens in the background,
-    /// and until it succeeds the input channel fills up and pushes back on the pipeline.
-    ///
-    /// Stops when `input` is closed and everything taken from it is published, or, when
-    /// shutdown is requested, as soon as it cannot make progress (NATS unreachable).
     pub fn start(
         config: MessagingConfig,
         input: Receiver<Track>,
@@ -72,8 +59,6 @@ impl TrackPublisher {
             .name("publish-forwarder".to_owned())
             .spawn(move || {
                 for track in input.iter() {
-                    // Fails only when the publisher has stopped; then stop too, which
-                    // drops `input` and lets the stages before us notice.
                     if sender.blocking_send(track).is_err() {
                         break;
                     }
@@ -95,7 +80,7 @@ impl TrackPublisher {
                             return;
                         }
                     };
-                    runtime.block_on(run(&config, receiver, &stats, &shutdown));
+                    runtime.block_on(publish_until_closed(&config, receiver, &stats, &shutdown));
                 })?
         };
 
@@ -119,10 +104,8 @@ impl TrackPublisher {
     }
 }
 
-/// A Track ready to send. Kept until its ack arrives, so it can be sent again on failure.
 struct Outgoing {
     subject: String,
-    /// `Nats-Msg-Id`: if a retry stores the same Track twice, JetStream drops the copy.
     message_id: String,
     payload: Bytes,
 }
@@ -130,15 +113,14 @@ struct Outgoing {
 impl Outgoing {
     fn new(track: &Track) -> serde_json::Result<Self> {
         Ok(Self {
-            subject: subject(track.sensor_id),
+            subject: subject_for_sensor(track.sensor_id),
             message_id: format!("{}-{}-{}", track.sensor_id, track.seq, track.timestamp_us),
-            // `Vec<u8>` → `Bytes` takes ownership of the buffer; nothing is copied.
             payload: Bytes::from(track.to_json()?),
         })
     }
 }
 
-async fn run(
+async fn publish_until_closed(
     config: &MessagingConfig,
     mut input: mpsc::Receiver<Track>,
     stats: &PublisherStats,
@@ -146,33 +128,28 @@ async fn run(
 ) {
     let Some(jetstream) = connect(config, shutdown).await else {
         info!("shutdown before NATS was reached, publisher stopping");
-        discard_rest(&mut input, stats).await;
+        count_rest_as_lost(&mut input, stats).await;
         return;
     };
 
     let mut batch = Vec::with_capacity(PUBLISH_BATCH);
-    // `None` means the forwarder is done: the pipeline before us has stopped.
     while let Some(track) = input.recv().await {
-        add(&mut batch, &track, stats);
-        // Take whatever else is already waiting, without waiting for more.
+        add_to_batch(&mut batch, &track, stats);
         while batch.len() < PUBLISH_BATCH {
             match input.try_recv() {
-                Ok(track) => add(&mut batch, &track, stats),
+                Ok(track) => add_to_batch(&mut batch, &track, stats),
                 Err(_) => break,
             }
         }
-        if !publish_batch(&jetstream, &mut batch, stats, shutdown).await {
-            // Trying the remaining batches too would take longer than the shutdown may.
-            discard_rest(&mut input, stats).await;
+        if !publish_until_acked(&jetstream, &mut batch, stats, shutdown).await {
+            count_rest_as_lost(&mut input, stats).await;
             break;
         }
     }
     info!("publisher stopped");
 }
 
-/// Counts everything still in the pipeline as lost. Used only during shutdown, when the
-/// stages before us are stopping, so `input` closes soon and this ends.
-async fn discard_rest(input: &mut mpsc::Receiver<Track>, stats: &PublisherStats) {
+async fn count_rest_as_lost(input: &mut mpsc::Receiver<Track>, stats: &PublisherStats) {
     let mut lost = 0;
     while input.recv().await.is_some() {
         lost += 1;
@@ -183,7 +160,7 @@ async fn discard_rest(input: &mut mpsc::Receiver<Track>, stats: &PublisherStats)
     }
 }
 
-fn add(batch: &mut Vec<Outgoing>, track: &Track, stats: &PublisherStats) {
+fn add_to_batch(batch: &mut Vec<Outgoing>, track: &Track, stats: &PublisherStats) {
     match Outgoing::new(track) {
         Ok(outgoing) => batch.push(outgoing),
         Err(error) => {
@@ -193,10 +170,7 @@ fn add(batch: &mut Vec<Outgoing>, track: &Track, stats: &PublisherStats) {
     }
 }
 
-/// Publishes the whole batch, retrying the Tracks whose publish failed until all are
-/// acked. Gives up only when shutdown is requested, and then returns `false`.
-/// Leaves `batch` empty.
-async fn publish_batch(
+async fn publish_until_acked(
     jetstream: &jetstream::Context,
     batch: &mut Vec<Outgoing>,
     stats: &PublisherStats,
@@ -205,7 +179,7 @@ async fn publish_batch(
     let mut backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
     loop {
         let attempted = batch.len();
-        let failure = publish_once(jetstream, batch).await;
+        let failure = publish_batch_once(jetstream, batch).await;
         let failed = batch.len();
         stats
             .published
@@ -225,7 +199,6 @@ async fn publish_batch(
             batch.clear();
             return false;
         }
-        // NATS came back without its data (e.g. a new container): create the stream again.
         if kind == PublishErrorKind::StreamNotFound {
             match ensure_stream(jetstream).await {
                 Ok(()) => info!("stream created again"),
@@ -235,9 +208,7 @@ async fn publish_batch(
     }
 }
 
-/// Sends every message in `batch`, then waits for all the acks. Removes the acked ones
-/// from `batch`, so only the failed ones are left. Returns the kind of the last failure.
-async fn publish_once(
+async fn publish_batch_once(
     jetstream: &jetstream::Context,
     batch: &mut Vec<Outgoing>,
 ) -> Option<PublishErrorKind> {
@@ -246,8 +217,6 @@ async fn publish_once(
     let mut waiting = Vec::with_capacity(batch.len());
 
     for outgoing in batch.drain(..) {
-        // Cloning `Bytes` only adds a reference to the same buffer; we keep our handle
-        // so the message can be sent again if this attempt fails.
         let message = PublishMessage::build()
             .payload(outgoing.payload.clone())
             .message_id(&outgoing.message_id);
@@ -263,8 +232,6 @@ async fn publish_once(
         }
     }
 
-    // All acks are awaited together. One by one, each would get its own timeout, so a full
-    // batch of lost acks would block for `PUBLISH_BATCH` timeouts instead of one.
     let acks = waiting
         .into_iter()
         .map(|(outgoing, ack)| async move { (outgoing, ack.await) });
@@ -314,8 +281,6 @@ mod tests {
 
     #[test]
     fn message_id_differs_after_a_simulator_restart() {
-        // After a restart the simulator counts seq from 0 again; the timestamp keeps the
-        // IDs apart, so JetStream does not drop the new Tracks as duplicates.
         let before = Outgoing::new(&track(0, 1_000)).unwrap();
         let after = Outgoing::new(&track(0, 9_000)).unwrap();
         assert_ne!(before.message_id, after.message_id);

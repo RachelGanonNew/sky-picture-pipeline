@@ -7,8 +7,6 @@ use utilities::{Backoff, retry_until_ok};
 
 use crate::config::{CONNECT_TIMEOUT, INITIAL_BACKOFF, MAX_BACKOFF, RESPONSE_TIMEOUT};
 
-/// Connects, retrying with backoff while Redis is not reachable.
-/// Returns `None` only if shutdown is requested first.
 pub async fn connect(redis_url: &str, shutdown: &AtomicBool) -> Option<ConnectionManager> {
     let backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
     let connection = retry_until_ok("connect to Redis", backoff, shutdown, async || {

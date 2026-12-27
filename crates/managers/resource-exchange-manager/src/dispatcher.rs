@@ -5,7 +5,6 @@ use tracing::info;
 use transform_engine::RawDetection;
 use transport_accessor::{MessageType, ReceivedFrame};
 
-/// What the dispatcher has seen, by message type.
 #[derive(Debug, Default)]
 pub struct DispatchStats {
     detections: AtomicU64,
@@ -27,13 +26,7 @@ impl DispatchStats {
     }
 }
 
-/// Routes each frame by type: Detections go to the transform engine, Heartbeats are only
-/// counted. Runs until every sender of `frames` is dropped (the sensor listener has
-/// stopped), so nothing already received is lost, or until the engine has stopped.
-///
-/// This is the manager's job: the transport accessor does not know about the engine,
-/// and the engine does not know about frames.
-pub fn run(
+pub fn dispatch_frames(
     frames: &Receiver<ReceivedFrame>,
     detections: &Sender<RawDetection>,
     stats: &DispatchStats,
@@ -42,7 +35,6 @@ pub fn run(
         match received.frame.message_type {
             MessageType::Detection => {
                 stats.detections.fetch_add(1, Ordering::Relaxed);
-                // The payload is moved out of the frame into the engine's input: no copy.
                 let raw = RawDetection {
                     payload: received.frame.payload,
                     received_at_us: received.received_at_us,
@@ -52,8 +44,6 @@ pub fn run(
                     return;
                 }
             }
-            // A heartbeat only proves the sensor is alive, and the transport accessor
-            // already used it for that (the idle timeout). Nothing is published for it.
             MessageType::Heartbeat => {
                 stats.heartbeats.fetch_add(1, Ordering::Relaxed);
             }

@@ -13,15 +13,13 @@ use crate::config::{ListenerConfig, POLL_INTERVAL, READ_BUF_LEN};
 use crate::frame::{Frame, FrameDecoder, FrameError};
 use crate::stats::TransportStats;
 
-/// A checked frame, plus the time its bytes were read from the socket.
 #[derive(Debug)]
 pub struct ReceivedFrame {
     pub frame: Frame,
     pub received_at_us: u64,
 }
 
-/// Starts the thread that serves one sensor.
-pub fn spawn_connection(
+pub fn spawn_sensor_connection(
     stream: TcpStream,
     peer: SocketAddr,
     config: &ListenerConfig,
@@ -29,8 +27,6 @@ pub fn spawn_connection(
     shutdown: &Arc<AtomicBool>,
     stats: &Arc<TransportStats>,
 ) -> io::Result<JoinHandle<()>> {
-    // On Windows an accepted socket inherits non-blocking mode from the listener; on Linux
-    // it does not. Set it explicitly so the read timeout below works the same everywhere.
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(POLL_INTERVAL))?;
 
@@ -44,10 +40,9 @@ pub fn spawn_connection(
     };
     thread::Builder::new()
         .name(format!("tcp-{peer}"))
-        .spawn(move || connection.run())
+        .spawn(move || connection.handle_until_closed())
 }
 
-/// Why a connection was closed; logged once when it ends.
 #[derive(Debug, Error)]
 enum CloseReason {
     #[error("closed by the sensor")]
@@ -56,10 +51,8 @@ enum CloseReason {
     Idle(Duration),
     #[error("shutting down")]
     Shutdown,
-    /// The receiver of `frames` is gone: the rest of the pipeline has stopped.
     #[error("pipeline stopped")]
     PipelineClosed,
-    /// The stream is out of sync (e.g. bad magic), so we cannot find the next frame.
     #[error("protocol error: {0}")]
     Protocol(FrameError),
     #[error("read failed: {0}")]
@@ -76,12 +69,12 @@ struct SensorConnection {
 }
 
 impl SensorConnection {
-    fn run(mut self) {
+    fn handle_until_closed(mut self) {
         let peer = self.peer;
         self.stats.connection_opened();
         info!(%peer, "sensor connected");
 
-        let reason = self.serve();
+        let reason = self.receive_frames();
 
         self.stats.connection_closed();
         match reason {
@@ -94,12 +87,9 @@ impl SensorConnection {
         }
     }
 
-    fn serve(&mut self) -> CloseReason {
-        // Both are created once per connection and reused for every read.
+    fn receive_frames(&mut self) -> CloseReason {
         let mut buf = [0_u8; READ_BUF_LEN];
         let mut decoder = FrameDecoder::new();
-        // Only a complete, valid frame counts as activity: a client trickling bytes that
-        // never form a frame is treated as silent and closed.
         let mut last_frame_at = Instant::now();
 
         loop {
@@ -113,7 +103,6 @@ impl SensorConnection {
             let read = match self.stream.read(&mut buf) {
                 Ok(0) => return CloseReason::PeerClosed,
                 Ok(read) => read,
-                // The read timeout fired: nothing arrived, go round and check the timers.
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -128,12 +117,11 @@ impl SensorConnection {
             };
 
             let received_at_us = utilities::now_us();
-            decoder.push(&buf[..read]);
+            decoder.push_bytes(&buf[..read]);
             loop {
                 match decoder.next_frame() {
                     Ok(Some(frame)) => {
                         self.stats.frame_received();
-                        // Blocks while the pipeline is full: this is the back-pressure.
                         let received = ReceivedFrame {
                             frame,
                             received_at_us,
@@ -141,8 +129,6 @@ impl SensorConnection {
                         if self.frames.send(received).is_err() {
                             return CloseReason::PipelineClosed;
                         }
-                        // Taken after `send`: the time we were blocked by a full pipeline
-                        // is not silence of the sensor.
                         last_frame_at = Instant::now();
                     }
                     Ok(None) => break,

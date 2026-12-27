@@ -1,11 +1,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// Longest single sleep, so a shutdown request is noticed quickly.
 const SHUTDOWN_POLL: Duration = Duration::from_millis(100);
 
-/// Sleeps for `total`, waking early if `shutdown` is set.
-/// Returns `false` if shutdown was requested before the time was up.
 pub async fn sleep_unless_shutdown(total: Duration, shutdown: &AtomicBool) -> bool {
     let deadline = tokio::time::Instant::now() + total;
     loop {

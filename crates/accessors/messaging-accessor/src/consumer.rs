@@ -59,14 +59,14 @@ impl TrackConsumer {
     }
 
     pub async fn next_batch(&mut self) -> Result<Vec<Delivery>, async_nats::Error> {
-        let result = self.fetch().await;
+        let result = self.fetch_batch().await;
         if result.is_err() {
-            self.recover().await;
+            self.recreate_consumer().await;
         }
         result
     }
 
-    async fn fetch(&self) -> Result<Vec<Delivery>, async_nats::Error> {
+    async fn fetch_batch(&self) -> Result<Vec<Delivery>, async_nats::Error> {
         let mut messages = self
             .consumer
             .fetch()
@@ -86,13 +86,13 @@ impl TrackConsumer {
         Ok(batch)
     }
 
-    async fn recover(&mut self) {
+    async fn recreate_consumer(&mut self) {
         match create_consumer(&self.jetstream, &self.durable_name).await {
             Ok(consumer) => {
                 self.consumer = consumer;
-                info!("consumer recovered");
+                info!("consumer recreated");
             }
-            Err(error) => warn!(%error, "consumer not recovered yet"),
+            Err(error) => warn!(%error, "consumer not recreated yet"),
         }
     }
 }
