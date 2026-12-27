@@ -13,7 +13,6 @@ pub enum MessageType {
     Heartbeat,
 }
 
-/// One complete message whose CRC was checked. The payload is still raw bytes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Frame {
     pub message_type: MessageType,
@@ -35,8 +34,6 @@ pub enum FrameError {
 }
 
 impl FrameError {
-    /// Fatal: we no longer know where the next frame starts, so the connection must be closed.
-    /// Otherwise only this frame was dropped, and reading can continue.
     pub const fn is_fatal(&self) -> bool {
         match self {
             Self::BadMagic(_) | Self::UnsupportedVersion(_) | Self::PayloadTooLarge(_) => true,
@@ -45,10 +42,6 @@ impl FrameError {
     }
 }
 
-/// Collects bytes as they arrive and cuts them into frames.
-///
-/// TCP may deliver half a frame or several at once, so bytes that do not form a whole
-/// frame yet stay in `buf` until the rest arrives.
 #[derive(Debug, Default)]
 pub struct FrameDecoder {
     buf: Vec<u8>,
@@ -59,13 +52,10 @@ impl FrameDecoder {
         Self::default()
     }
 
-    /// Adds bytes that were just read from the connection.
     pub fn push(&mut self, bytes: &[u8]) {
         self.buf.extend_from_slice(bytes);
     }
 
-    /// Returns the next frame, or `None` if more bytes are needed.
-    /// Call it until it returns `None`, because one read can contain several frames.
     pub fn next_frame(&mut self) -> Result<Option<Frame>, FrameError> {
         if self.buf.len() < HEADER_LEN {
             return Ok(None);
@@ -95,7 +85,6 @@ impl FrameDecoder {
         }
 
         let result = check_frame(&self.buf[..frame_len], crc_start, message_type);
-        // Good or bad, this frame is finished: remove it so the next one is at the start.
         self.buf.drain(..frame_len);
         result.map(Some)
     }
