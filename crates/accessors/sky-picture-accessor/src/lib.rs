@@ -7,12 +7,15 @@ use std::time::Duration;
 
 use common::Track;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
-use redis::{AsyncCommands, RedisResult};
+use redis::{AsyncCommands, ErrorKind, RedisResult};
+use serde_json::{Map, Value};
 use tracing::info;
 use utilities::{Backoff, retry_until_ok};
 
 /// A target not updated for this long disappears from the picture.
 const TRACK_TTL_SECS: i64 = 30;
+/// The field that decides which of two Tracks is newer.
+const TIMESTAMP_FIELD: &str = "timestamp_us";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -62,41 +65,34 @@ impl SkyPictureStore {
     pub async fn store(&mut self, track: &Track) -> RedisResult<StoreOutcome> {
         let key = track_key(track.sensor_id, track.target_id);
 
-        let stored: Option<u64> = self.connection.hget(&key, "timestamp_us").await?;
+        let stored: Option<u64> = self.connection.hget(&key, TIMESTAMP_FIELD).await?;
         if stored.is_some_and(|stored| stored > track.timestamp_us) {
             return Ok(StoreOutcome::Stale);
         }
 
+        let fields = track_fields(track)?;
         redis::pipe()
             // MULTI/EXEC: the write and its TTL are applied together or not at all.
             .atomic()
-            .cmd("HSET")
-            .arg(&key)
-            .arg("sensor_id")
-            .arg(track.sensor_id)
-            .arg("seq")
-            .arg(track.seq)
-            .arg("timestamp_us")
-            .arg(track.timestamp_us)
-            .arg("target_id")
-            .arg(track.target_id)
-            .arg("range_m")
-            .arg(track.range_m)
-            .arg("azimuth_deg")
-            .arg(track.azimuth_deg)
-            .arg("elevation_deg")
-            .arg(track.elevation_deg)
-            .arg("radial_velocity_mps")
-            .arg(track.radial_velocity_mps)
-            .arg("rcs_dbsm")
-            .arg(track.rcs_dbsm)
-            .arg("received_at_us")
-            .arg(track.received_at_us)
+            .hset_multiple(&key, &fields)
             .expire(&key, TRACK_TTL_SECS)
             .exec_async(&mut self.connection)
             .await?;
         Ok(StoreOutcome::Written)
     }
+}
+
+/// Every field of the Track with its name, taken from its JSON form. A field added to
+/// `Track` is therefore stored without a change here.
+fn track_fields(track: &Track) -> RedisResult<Vec<(String, String)>> {
+    let json: Map<String, Value> = track
+        .to_json()
+        .and_then(|json| serde_json::from_slice(&json))
+        .map_err(|error| (ErrorKind::Client, "track to fields", error.to_string()))?;
+    Ok(json
+        .into_iter()
+        .map(|(name, value)| (name, value.to_string()))
+        .collect())
 }
 
 async fn try_connect(redis_url: &str) -> RedisResult<ConnectionManager> {
@@ -112,6 +108,29 @@ async fn try_connect(redis_url: &str) -> RedisResult<ConnectionManager> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fields_have_the_names_and_values_of_the_track() {
+        let track = Track {
+            sensor_id: 3,
+            seq: 42,
+            timestamp_us: 1_798_066_289_658_772,
+            target_id: 17,
+            range_m: 1200.1,
+            azimuth_deg: 45.0,
+            elevation_deg: 10.0,
+            radial_velocity_mps: -30.0,
+            rcs_dbsm: 5.0,
+            received_at_us: 1_798_066_289_659_000,
+        };
+        let fields = track_fields(&track).unwrap();
+        let has = |name: &str, value: &str| fields.contains(&(name.into(), value.into()));
+
+        assert_eq!(fields.len(), 10);
+        assert!(has("range_m", "1200.1"));
+        // `store` reads this one back to find out which Track is newer.
+        assert!(has(TIMESTAMP_FIELD, "1798066289658772"));
+    }
 
     #[test]
     fn key_names_sensor_and_target() {
