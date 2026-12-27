@@ -4,43 +4,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use anyhow::Context;
-use crossbeam_channel::{Receiver, bounded};
 use tracing::{error, info};
 
-use crate::config::SHUTDOWN_DEADLINE;
+use crate::config::{SHUTDOWN_DEADLINE, SHUTDOWN_POLL};
 
-pub struct ShutdownSignal {
-    requested: Arc<AtomicBool>,
-    received: Receiver<()>,
+pub fn flag_set_on_shutdown_signal() -> anyhow::Result<Arc<AtomicBool>> {
+    let requested = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&requested);
+    ctrlc::set_handler(move || {
+        info!("shutdown requested");
+        flag.store(true, Ordering::Relaxed);
+    })
+    .context("failed to install the signal handler")?;
+    Ok(requested)
 }
 
-impl ShutdownSignal {
-    pub fn install() -> anyhow::Result<Self> {
-        let requested = Arc::new(AtomicBool::new(false));
-        let (sender, received) = bounded::<()>(1);
-
-        let flag = Arc::clone(&requested);
-        ctrlc::set_handler(move || {
-            flag.store(true, Ordering::Relaxed);
-            let _ = sender.try_send(());
-        })
-        .context("failed to install the signal handler")?;
-
-        Ok(Self {
-            requested,
-            received,
-        })
-    }
-
-    pub fn flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.requested)
-    }
-
-    pub fn wait(&self) {
-        match self.received.recv() {
-            Ok(()) => info!("shutdown requested"),
-            Err(error) => error!(%error, "signal handler is gone, shutting down"),
-        }
+pub fn wait_until_set(shutdown: &AtomicBool) {
+    while !shutdown.load(Ordering::Relaxed) {
+        thread::sleep(SHUTDOWN_POLL);
     }
 }
 

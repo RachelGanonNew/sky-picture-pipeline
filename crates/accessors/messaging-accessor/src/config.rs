@@ -23,7 +23,7 @@ pub const STREAM_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 pub const DUPLICATE_WINDOW: Duration = Duration::from_secs(2 * 60);
 
 pub const PUBLISH_ACK_TIMEOUT: Duration = Duration::from_secs(2);
-pub const PUBLISH_BATCH: usize = 256;
+pub const RUNTIME_THREADS: usize = 1;
 
 pub const FETCH_BATCH: usize = 200;
 pub const FETCH_WAIT: Duration = Duration::from_secs(1);
