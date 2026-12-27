@@ -28,7 +28,7 @@ impl DispatchStats {
 }
 
 /// Routes each frame by type: Detections go to the transform engine, Heartbeats are only
-/// counted. Runs until every sender of `frames` is dropped (the transport server has
+/// counted. Runs until every sender of `frames` is dropped (the sensor listener has
 /// stopped), so nothing already received is lost, or until the engine has stopped.
 ///
 /// This is the manager's job: the transport accessor does not know about the engine,

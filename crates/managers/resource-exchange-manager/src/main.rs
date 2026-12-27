@@ -30,7 +30,7 @@ use messaging_accessor::{MessagingConfig, TrackPublisher};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use transform_engine::{RawDetection, TransformEngine};
-use transport_accessor::{ReceivedFrame, ServerConfig, TransportServer};
+use transport_accessor::{ListenerConfig, ReceivedFrame, SensorListener};
 
 use config::ResourceExchangeManagerConfig;
 use dispatcher::DispatchStats;
@@ -88,15 +88,15 @@ fn main() -> anyhow::Result<()> {
             dispatcher::run(&frames, &detection_sender, &stats);
         })?
     };
-    let server = TransportServer::start(
-        ServerConfig::new(&config.listen_addr),
+    let listener = SensorListener::start(
+        ListenerConfig::new(&config.listen_addr),
         frame_sender,
         Arc::clone(&shutdown),
     )
     .with_context(|| format!("failed to listen on {}", config.listen_addr))?;
 
     let stats = PipelineStats {
-        transport: server.stats(),
+        transport: listener.stats(),
         dispatch: dispatch_stats,
         transform: engine.stats(),
         publisher: publisher.stats(),
@@ -113,7 +113,7 @@ fn main() -> anyhow::Result<()> {
     start_shutdown_watchdog();
 
     // Upstream first: each stage stops after the one feeding it, so queues drain in order.
-    server.join();
+    listener.join();
     join("dispatcher", dispatcher);
     engine.join();
     publisher.join();

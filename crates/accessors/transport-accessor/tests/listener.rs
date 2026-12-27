@@ -1,4 +1,4 @@
-//! Runs the real server on a loopback port and talks to it with plain TCP clients.
+//! Runs the real listener on a loopback port and talks to it with plain TCP clients.
 
 // A failed setup step should fail the test loudly; `allow-unwrap-in-tests` covers only
 // `#[test]` functions, not the helpers in this file.
@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, bounded};
-use transport_accessor::{MessageType, ReceivedFrame, ServerConfig, TransportServer};
+use transport_accessor::{ListenerConfig, MessageType, ReceivedFrame, SensorListener};
 
 const WAIT: Duration = Duration::from_secs(3);
 
 struct Running {
-    server: TransportServer,
+    listener: SensorListener,
     frames: Receiver<ReceivedFrame>,
     shutdown: Arc<AtomicBool>,
 }
@@ -28,18 +28,18 @@ fn start(idle_timeout: Duration) -> Running {
 fn start_with_queue(idle_timeout: Duration, queue_len: usize) -> Running {
     let (sender, frames) = bounded(queue_len);
     let shutdown = Arc::new(AtomicBool::new(false));
-    let mut config = ServerConfig::new("127.0.0.1:0");
+    let mut config = ListenerConfig::new("127.0.0.1:0");
     config.idle_timeout = idle_timeout;
-    let server = TransportServer::start(config, sender, Arc::clone(&shutdown)).unwrap();
+    let listener = SensorListener::start(config, sender, Arc::clone(&shutdown)).unwrap();
     Running {
-        server,
+        listener,
         frames,
         shutdown,
     }
 }
 
 fn connect(running: &Running) -> TcpStream {
-    let stream = TcpStream::connect(running.server.local_addr()).unwrap();
+    let stream = TcpStream::connect(running.listener.local_addr()).unwrap();
     stream.set_read_timeout(Some(WAIT)).unwrap();
     stream
 }
@@ -53,8 +53,8 @@ fn frame_bytes(message_type: u8, payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// True once the server has closed our connection (FIN or RST, depending on the OS).
-fn is_closed_by_server(stream: &mut TcpStream) -> bool {
+/// True once the listener has closed our connection (FIN or RST, depending on the OS).
+fn is_closed_by_listener(stream: &mut TcpStream) -> bool {
     let mut buf = [0_u8; 16];
     match stream.read(&mut buf) {
         Ok(0) => true,
@@ -89,7 +89,7 @@ fn bad_crc_drops_the_frame_but_keeps_the_connection() {
 
     let received = running.frames.recv_timeout(WAIT).unwrap();
     assert_eq!(received.frame.payload, b"good");
-    assert_eq!(running.server.stats().snapshot().frames_dropped, 1);
+    assert_eq!(running.listener.stats().snapshot().frames_dropped, 1);
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn bad_magic_closes_only_that_client() {
     let mut good = connect(&running);
 
     bad.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
-    assert!(is_closed_by_server(&mut bad));
+    assert!(is_closed_by_listener(&mut bad));
 
     good.write_all(&frame_bytes(2, b"still here")).unwrap();
     let received = running.frames.recv_timeout(WAIT).unwrap();
@@ -112,7 +112,7 @@ fn silent_client_is_closed() {
     let mut client = connect(&running);
 
     let start = Instant::now();
-    assert!(is_closed_by_server(&mut client));
+    assert!(is_closed_by_listener(&mut client));
     assert!(start.elapsed() >= Duration::from_millis(300));
 }
 
@@ -137,7 +137,7 @@ fn back_pressure_is_not_counted_as_silence() {
 }
 
 #[test]
-fn shutdown_stops_the_server_and_its_connections() {
+fn shutdown_stops_the_listener_and_its_connections() {
     let running = start(Duration::from_secs(10));
     let mut client = connect(&running);
     client.write_all(&frame_bytes(2, b"hello")).unwrap();
@@ -145,8 +145,8 @@ fn shutdown_stops_the_server_and_its_connections() {
 
     let start = Instant::now();
     running.shutdown.store(true, Ordering::Relaxed);
-    running.server.join();
+    running.listener.join();
 
     assert!(start.elapsed() < Duration::from_secs(2));
-    assert!(is_closed_by_server(&mut client));
+    assert!(is_closed_by_listener(&mut client));
 }
