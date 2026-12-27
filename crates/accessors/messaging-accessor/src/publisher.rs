@@ -55,6 +55,10 @@ impl TrackPublisher {
         let stats = Arc::new(PublisherStats::default());
         let (sender, receiver) = mpsc::channel(PUBLISH_BATCH);
 
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+
         let forwarder = thread::Builder::new()
             .name("publish-forwarder".to_owned())
             .spawn(move || {
@@ -70,16 +74,6 @@ impl TrackPublisher {
             thread::Builder::new()
                 .name("publisher".to_owned())
                 .spawn(move || {
-                    let runtime = match tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                    {
-                        Ok(runtime) => runtime,
-                        Err(error) => {
-                            error!(%error, "could not start the tokio runtime");
-                            return;
-                        }
-                    };
                     runtime.block_on(publish_until_closed(&config, receiver, &stats, &shutdown));
                 })?
         };

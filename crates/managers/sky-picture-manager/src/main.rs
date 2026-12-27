@@ -7,13 +7,14 @@ use processor::TrackProcessor;
 use shutdown::flag_set_on_shutdown_signal;
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() {
+async fn main() -> anyhow::Result<()> {
     utilities::init_logging();
 
-    let config = SkyPictureManagerConfig::from_env();
+    let config = SkyPictureManagerConfig::from_env()?;
     let shutdown = flag_set_on_shutdown_signal();
 
     if let Some(processor) = TrackProcessor::connect(&config, &shutdown).await {
         processor.process_until_shutdown(&shutdown).await;
     }
+    Ok(())
 }

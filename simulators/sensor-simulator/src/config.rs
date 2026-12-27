@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use anyhow::Context;
 use utilities::env_or_default;
 
 pub const SENSOR_COUNT: u16 = 5;
@@ -22,9 +23,10 @@ pub struct SimulatorConfig {
 }
 
 impl SimulatorConfig {
-    pub fn from_env() -> Self {
-        Self {
-            rem_address: env_or_default("REM_ADDR", DEFAULT_REM_ADDR),
-        }
+    pub fn from_env() -> anyhow::Result<Self> {
+        Ok(Self {
+            rem_address: env_or_default("REM_ADDR", DEFAULT_REM_ADDR)
+                .context("REM_ADDR cannot be read")?,
+        })
     }
 }

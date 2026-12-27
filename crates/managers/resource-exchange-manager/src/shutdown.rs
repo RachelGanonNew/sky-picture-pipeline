@@ -37,8 +37,10 @@ impl ShutdownSignal {
     }
 
     pub fn wait(&self) {
-        let _ = self.received.recv();
-        info!("shutdown requested");
+        match self.received.recv() {
+            Ok(()) => info!("shutdown requested"),
+            Err(error) => error!(%error, "signal handler is gone, shutting down"),
+        }
     }
 }
 

@@ -1,11 +1,11 @@
+use tracing::level_filters::LevelFilter;
 use tracing_subscriber::EnvFilter;
 
-const DEFAULT_LOG_LEVEL: &str = "info";
+const DEFAULT_LOG_LEVEL: LevelFilter = LevelFilter::INFO;
 
 pub fn init_logging() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_LEVEL)),
-        )
-        .init();
+    let filter = EnvFilter::builder()
+        .with_default_directive(DEFAULT_LOG_LEVEL.into())
+        .from_env_lossy();
+    tracing_subscriber::fmt().with_env_filter(filter).init();
 }

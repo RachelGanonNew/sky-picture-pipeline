@@ -7,7 +7,7 @@ edition = "2024"
 # Helpers for async (tokio) code. Off by default, so the thread-based crates do not
 # pull in tokio.
 async = ["dep:tokio", "dep:tracing"]
-logging = ["dep:tracing-subscriber"]
+logging = ["dep:tracing", "dep:tracing-subscriber"]
 
 [dependencies]
 tokio = { workspace = true, optional = true }

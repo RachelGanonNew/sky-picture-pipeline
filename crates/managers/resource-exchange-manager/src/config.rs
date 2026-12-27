@@ -1,4 +1,4 @@
-use std::env;
+use std::env::{self, VarError};
 use std::num::NonZeroUsize;
 use std::thread;
 use std::time::Duration;
@@ -30,11 +30,16 @@ impl ResourceExchangeManagerConfig {
                 .parse::<NonZeroUsize>()
                 .with_context(|| format!("WORKERS must be a positive number, got {value:?}"))?
                 .get(),
-            Err(_) => thread::available_parallelism().map_or(DEFAULT_WORKERS, NonZeroUsize::get),
+            Err(VarError::NotPresent) => {
+                thread::available_parallelism().map_or(DEFAULT_WORKERS, NonZeroUsize::get)
+            }
+            Err(error) => return Err(error).context("WORKERS cannot be read"),
         };
         Ok(Self {
-            listen_addr: env_or_default("LISTEN_ADDR", DEFAULT_LISTEN_ADDR),
-            nats_url: env_or_default("NATS_URL", DEFAULT_NATS_URL),
+            listen_addr: env_or_default("LISTEN_ADDR", DEFAULT_LISTEN_ADDR)
+                .context("LISTEN_ADDR cannot be read")?,
+            nats_url: env_or_default("NATS_URL", DEFAULT_NATS_URL)
+                .context("NATS_URL cannot be read")?,
             workers,
         })
     }

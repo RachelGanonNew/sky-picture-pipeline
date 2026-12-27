@@ -15,7 +15,7 @@ use simulation::Simulation;
 fn main() -> anyhow::Result<()> {
     utilities::init_logging();
 
-    let config = SimulatorConfig::from_env();
+    let config = SimulatorConfig::from_env()?;
     let shutdown = flag_set_on_shutdown_signal()?;
 
     Simulation::start(&config, &shutdown)?.wait_until_stopped();

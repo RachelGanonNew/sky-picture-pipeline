@@ -1332,6 +1332,7 @@ dependencies = [
 name = "sky-picture-manager"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "messaging-accessor",
  "sky-picture-accessor",
  "tokio",

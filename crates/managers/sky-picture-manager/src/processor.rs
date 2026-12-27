@@ -130,8 +130,9 @@ impl TrackProcessor {
 
     async fn return_to_nats(&mut self, deliveries: &[Delivery]) {
         for delivery in deliveries {
-            if delivery.retry_later().await.is_err() {
+            if let Err(error) = delivery.retry_later().await {
                 self.counts.nats_errors += 1;
+                warn!(%error, "could not return the message to NATS");
             }
         }
     }
