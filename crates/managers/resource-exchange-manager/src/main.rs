@@ -26,7 +26,7 @@ use std::time::Duration;
 use anyhow::Context;
 use common::Track;
 use crossbeam_channel::bounded;
-use messaging_accessor::TrackPublisher;
+use messaging_accessor::{MessagingConfig, TrackPublisher};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use transform_engine::{RawDetection, TransformEngine};
@@ -36,6 +36,8 @@ use config::ResourceExchangeManagerConfig;
 use dispatcher::DispatchStats;
 use reporter::PipelineStats;
 
+/// How this program is named in NATS.
+const CLIENT_NAME: &str = "resource-exchange-manager";
 /// Capacity of each queue between two stages: about two seconds of traffic at 500/s.
 const QUEUE_LEN: usize = 1024;
 /// The whole REM must have stopped this long after SIGTERM.
@@ -74,7 +76,8 @@ fn main() -> anyhow::Result<()> {
 
     // Started from the last stage to the first, so everything is ready before the first
     // sensor is accepted.
-    let publisher = TrackPublisher::start(config.nats_url.clone(), tracks, Arc::clone(&shutdown))
+    let messaging = MessagingConfig::new(&config.nats_url, CLIENT_NAME);
+    let publisher = TrackPublisher::start(messaging, tracks, Arc::clone(&shutdown))
         .context("failed to start the publisher")?;
     let engine = TransformEngine::start(config.workers, detections, track_sender)
         .context("failed to start the transform engine")?;

@@ -13,7 +13,7 @@ mod processor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use messaging_accessor::TrackConsumer;
+use messaging_accessor::{MessagingConfig, TrackConsumer};
 use sky_picture_accessor::SkyPictureStore;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -21,8 +21,8 @@ use tracing_subscriber::EnvFilter;
 use config::SkyPictureManagerConfig;
 use processor::TrackProcessor;
 
-/// JetStream remembers this consumer's position under this name.
-const DURABLE_NAME: &str = "sky-picture-manager";
+/// How this program is named in NATS. JetStream remembers its position under this name.
+const CLIENT_NAME: &str = "sky-picture-manager";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
@@ -49,8 +49,8 @@ async fn main() -> anyhow::Result<()> {
     let Some(store) = SkyPictureStore::connect(&config.redis_url, &shutdown).await else {
         return Ok(());
     };
-    let Some(consumer) = TrackConsumer::connect(&config.nats_url, DURABLE_NAME, &shutdown).await
-    else {
+    let messaging = MessagingConfig::new(&config.nats_url, CLIENT_NAME);
+    let Some(consumer) = TrackConsumer::start(messaging, &shutdown).await else {
         return Ok(());
     };
 

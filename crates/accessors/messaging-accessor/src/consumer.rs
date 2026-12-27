@@ -1,5 +1,4 @@
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
 
 use async_nats::jetstream::{
     self, AckKind,
@@ -10,19 +9,12 @@ use futures_util::StreamExt;
 use tracing::{info, warn};
 use utilities::{Backoff, sleep_unless_shutdown};
 
+use crate::config::{
+    CONSUMER_ACK_WAIT, FETCH_BATCH, FETCH_WAIT, INITIAL_BACKOFF, MAX_BACKOFF, MessagingConfig,
+    RETRY_DELAY,
+};
 use crate::connection::connect;
 use crate::stream::{STREAM_NAME, ensure_stream};
-
-/// Most messages taken in one fetch.
-const MAX_BATCH: usize = 200;
-/// How long one fetch waits for messages; also bounds how long a shutdown waits.
-const FETCH_EXPIRES: Duration = Duration::from_secs(1);
-/// A message not acked within this time is delivered again.
-const ACK_WAIT: Duration = Duration::from_secs(10);
-/// A message given back with [`Delivery::retry_later`] is delivered again after this.
-const RETRY_DELAY: Duration = Duration::from_secs(1);
-const INITIAL_BACKOFF: Duration = Duration::from_millis(200);
-const MAX_BACKOFF: Duration = Duration::from_secs(5);
 
 /// One message from the stream. It must be acked once handled, or it is delivered again.
 pub struct Delivery {
@@ -61,20 +53,17 @@ pub struct TrackConsumer {
 impl TrackConsumer {
     /// Connects, creates the stream and the consumer if they do not exist, and retries
     /// with backoff until all of that works. Returns `None` only on shutdown.
-    pub async fn connect(
-        nats_url: &str,
-        durable_name: &str,
-        shutdown: &AtomicBool,
-    ) -> Option<Self> {
-        let jetstream = connect(nats_url, durable_name, shutdown).await?;
+    pub async fn start(config: MessagingConfig, shutdown: &AtomicBool) -> Option<Self> {
+        let jetstream = connect(&config, shutdown).await?;
+        let durable_name = config.client_name;
         let mut backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
         loop {
-            match create_consumer(&jetstream, durable_name).await {
+            match create_consumer(&jetstream, &durable_name).await {
                 Ok(consumer) => {
                     info!(durable_name, "consumer ready");
                     return Some(Self {
                         jetstream,
-                        durable_name: durable_name.to_owned(),
+                        durable_name,
                         consumer,
                     });
                 }
@@ -87,7 +76,7 @@ impl TrackConsumer {
     }
 
     /// Waits up to about a second and returns the messages that arrived, at most
-    /// `MAX_BATCH`. An empty batch only means nothing new came in.
+    /// `FETCH_BATCH`. An empty batch only means nothing new came in.
     ///
     /// On an error, wait a little and call it again: everything needed to work again after
     /// a NATS restart is done here.
@@ -103,12 +92,12 @@ impl TrackConsumer {
         let mut messages = self
             .consumer
             .fetch()
-            .max_messages(MAX_BATCH)
-            .expires(FETCH_EXPIRES)
+            .max_messages(FETCH_BATCH)
+            .expires(FETCH_WAIT)
             .messages()
             .await?;
 
-        let mut batch = Vec::with_capacity(MAX_BATCH);
+        let mut batch = Vec::with_capacity(FETCH_BATCH);
         while let Some(message) = messages.next().await {
             let message = message?;
             batch.push(Delivery {
@@ -148,7 +137,7 @@ async fn create_consumer(
                 // 30 s TTL would expire from the picture at once anyway. Afterwards the
                 // durable consumer continues from its last acked message.
                 deliver_policy: DeliverPolicy::New,
-                ack_wait: ACK_WAIT,
+                ack_wait: CONSUMER_ACK_WAIT,
                 ..Default::default()
             },
         )

@@ -2,7 +2,6 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 use async_nats::jetstream::{self, context::PublishErrorKind, message::PublishMessage};
 use bytes::Bytes;
@@ -13,15 +12,9 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 use utilities::{Backoff, sleep_unless_shutdown};
 
+use crate::config::{INITIAL_BACKOFF, MAX_BACKOFF, MessagingConfig, PUBLISH_BATCH};
 use crate::connection::connect;
 use crate::stream::{ensure_stream, subject};
-
-const CLIENT_NAME: &str = "resource-exchange-manager";
-/// Most Tracks sent before waiting for their acks. Waiting for each ack before sending
-/// the next would limit us to one message per round trip.
-const MAX_BATCH: usize = 256;
-const INITIAL_RETRY: Duration = Duration::from_millis(200);
-const MAX_RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Default)]
 pub struct PublisherStats {
@@ -68,12 +61,12 @@ impl TrackPublisher {
     /// Stops when `input` is closed and everything taken from it is published, or, when
     /// shutdown is requested, as soon as it cannot make progress (NATS unreachable).
     pub fn start(
-        nats_url: String,
+        config: MessagingConfig,
         input: Receiver<Track>,
         shutdown: Arc<AtomicBool>,
     ) -> io::Result<Self> {
         let stats = Arc::new(PublisherStats::default());
-        let (sender, receiver) = mpsc::channel(MAX_BATCH);
+        let (sender, receiver) = mpsc::channel(PUBLISH_BATCH);
 
         let forwarder = thread::Builder::new()
             .name("publish-forwarder".to_owned())
@@ -102,7 +95,7 @@ impl TrackPublisher {
                             return;
                         }
                     };
-                    runtime.block_on(run(&nats_url, receiver, &stats, &shutdown));
+                    runtime.block_on(run(&config, receiver, &stats, &shutdown));
                 })?
         };
 
@@ -146,23 +139,23 @@ impl Outgoing {
 }
 
 async fn run(
-    nats_url: &str,
+    config: &MessagingConfig,
     mut input: mpsc::Receiver<Track>,
     stats: &PublisherStats,
     shutdown: &AtomicBool,
 ) {
-    let Some(jetstream) = connect(nats_url, CLIENT_NAME, shutdown).await else {
+    let Some(jetstream) = connect(config, shutdown).await else {
         info!("shutdown before NATS was reached, publisher stopping");
         discard_rest(&mut input, stats).await;
         return;
     };
 
-    let mut batch = Vec::with_capacity(MAX_BATCH);
+    let mut batch = Vec::with_capacity(PUBLISH_BATCH);
     // `None` means the forwarder is done: the pipeline before us has stopped.
     while let Some(track) = input.recv().await {
         add(&mut batch, &track, stats);
         // Take whatever else is already waiting, without waiting for more.
-        while batch.len() < MAX_BATCH {
+        while batch.len() < PUBLISH_BATCH {
             match input.try_recv() {
                 Ok(track) => add(&mut batch, &track, stats),
                 Err(_) => break,
@@ -209,7 +202,7 @@ async fn publish_batch(
     stats: &PublisherStats,
     shutdown: &AtomicBool,
 ) -> bool {
-    let mut backoff = Backoff::new(INITIAL_RETRY, MAX_RETRY);
+    let mut backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
     loop {
         let attempted = batch.len();
         let failure = publish_once(jetstream, batch).await;
@@ -271,7 +264,7 @@ async fn publish_once(
     }
 
     // All acks are awaited together. One by one, each would get its own timeout, so a full
-    // batch of lost acks would block for `MAX_BATCH` timeouts instead of one.
+    // batch of lost acks would block for `PUBLISH_BATCH` timeouts instead of one.
     let acks = waiting
         .into_iter()
         .map(|(outgoing, ack)| async move { (outgoing, ack.await) });
