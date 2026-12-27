@@ -7,7 +7,7 @@ use async_nats::jetstream::{
 use common::Track;
 use futures_util::StreamExt;
 use tracing::{info, warn};
-use utilities::{Backoff, sleep_unless_shutdown};
+use utilities::{Backoff, retry_until_ok};
 
 use crate::config::{
     CONSUMER_ACK_WAIT, FETCH_BATCH, FETCH_WAIT, INITIAL_BACKOFF, MAX_BACKOFF, MessagingConfig,
@@ -56,23 +56,17 @@ impl TrackConsumer {
     pub async fn start(config: MessagingConfig, shutdown: &AtomicBool) -> Option<Self> {
         let jetstream = connect(&config, shutdown).await?;
         let durable_name = config.client_name;
-        let mut backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
-        loop {
-            match create_consumer(&jetstream, &durable_name).await {
-                Ok(consumer) => {
-                    info!(durable_name, "consumer ready");
-                    return Some(Self {
-                        jetstream,
-                        durable_name,
-                        consumer,
-                    });
-                }
-                Err(error) => warn!(%error, "could not create the consumer"),
-            }
-            if !sleep_unless_shutdown(backoff.next_delay(), shutdown).await {
-                return None;
-            }
-        }
+        let backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
+        let consumer = retry_until_ok("create the consumer", backoff, shutdown, async || {
+            create_consumer(&jetstream, &durable_name).await
+        })
+        .await?;
+        info!(durable_name, "consumer ready");
+        Some(Self {
+            jetstream,
+            durable_name,
+            consumer,
+        })
     }
 
     /// Waits up to about a second and returns the messages that arrived, at most

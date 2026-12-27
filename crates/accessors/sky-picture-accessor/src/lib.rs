@@ -8,8 +8,8 @@ use std::time::Duration;
 use common::Track;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::{AsyncCommands, RedisResult};
-use tracing::{info, warn};
-use utilities::{Backoff, sleep_unless_shutdown};
+use tracing::info;
+use utilities::{Backoff, retry_until_ok};
 
 /// A target not updated for this long disappears from the picture.
 const TRACK_TTL_SECS: i64 = 30;
@@ -42,19 +42,13 @@ impl SkyPictureStore {
     /// Connects, retrying with backoff while Redis is not reachable.
     /// Returns `None` only if shutdown is requested first.
     pub async fn connect(redis_url: &str, shutdown: &AtomicBool) -> Option<Self> {
-        let mut backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
-        loop {
-            match try_connect(redis_url).await {
-                Ok(connection) => {
-                    info!(redis_url, "connected to Redis");
-                    return Some(Self { connection });
-                }
-                Err(error) => warn!(redis_url, %error, "Redis not available yet"),
-            }
-            if !sleep_unless_shutdown(backoff.next_delay(), shutdown).await {
-                return None;
-            }
-        }
+        let backoff = Backoff::new(INITIAL_BACKOFF, MAX_BACKOFF);
+        let connection = retry_until_ok("connect to Redis", backoff, shutdown, async || {
+            try_connect(redis_url).await
+        })
+        .await?;
+        info!(redis_url, "connected to Redis");
+        Some(Self { connection })
     }
 
     /// Writes `track` into its hash and resets the TTL, unless the stored Track is newer.
